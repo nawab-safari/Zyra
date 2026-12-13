@@ -1,16 +1,25 @@
 package com.safari.zyra.core.ui.components
 
 import android.os.Build
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.remember
 import com.safari.zyra.core.ui.PerformanceTier
@@ -101,6 +110,27 @@ fun ZyraTopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable
         if (onBack != null) TextButton(onClick = onBack) { Text("Back") }
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = ZyraColors.text); actions()
     }
+}
+
+fun Modifier.jellyClickable(
+    enabled: Boolean = true,
+    reduceEffects: Boolean = false,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scaleX by animateFloatAsState(
+        targetValue = if (pressed && !reduceEffects) 1.04f else 1f,
+        animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow),
+        label = "jellyX"
+    )
+    val scaleY by animateFloatAsState(
+        targetValue = if (pressed && !reduceEffects) 0.94f else 1f,
+        animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow),
+        label = "jellyY"
+    )
+    this.graphicsLayer { this.scaleX = scaleX; this.scaleY = scaleY }
+        .clickable(interactionSource = interactionSource, indication = null, enabled = enabled, onClick = onClick)
 }
 @Preview(showBackground = true, backgroundColor = 0xFF05060A) @Composable private fun GlassPreview() { ZyraTheme { GlassSurface { Text("Glass surface", color = ZyraColors.text) } } }
 @Preview(showBackground = true, backgroundColor = 0xFF05060A) @Composable private fun ButtonsPreview() { ZyraTheme { Column { ZyraButton("Filled", {}); ZyraButton("Tonal", {}, style = ZyraButtonStyle.Tonal); ZyraButton("Text", {}, style = ZyraButtonStyle.Text) } } }

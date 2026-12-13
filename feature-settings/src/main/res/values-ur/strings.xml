@@ -3,4 +3,12 @@
     <string name="listen_for_stop_title">بولتے وقت روکنے کا حکم سنیں</string>
     <string name="listen_for_stop_summary">ہیڈفون کے ساتھ بہتر ہے۔ زائرا بولتے ہوئے روکنے کا حکم سنے گی؛ یہ سہولت پہلے سے بند ہے۔</string>
     <string name="install_tts_language_data">متن سے آواز کے لیے زبان کا ڈیٹا انسٹال کریں</string>
+    <string name="settings_tab_brain">ذہن</string>
+    <string name="settings_tab_voice">آواز</string>
+    <string name="settings_tab_tools">ٹولز</string>
+    <string name="settings_tab_privacy">رازداری</string>
+    <string name="settings_sound_cues_title">ہلکی آواز کے اشارے</string>
+    <string name="settings_sound_cues_summary">آواز شروع ہونے یا عمل مکمل ہونے پر ہلکی ٹون چلائیں۔</string>
+    <string name="settings_privacy_dashboard">رازداری ڈیش بورڈ</string>
+    <string name="settings_battery_help">بیٹری اور آٹو اسٹارٹ رہنمائی</string>
 </resources>

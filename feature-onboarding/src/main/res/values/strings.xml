@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_header">ZYRA  •  SETUP</string>
+    <string name="onboarding_welcome_body">Your personal AI assistant, powered by your own Gemini API key. Setup takes under a minute.</string>
+    <string name="onboarding_get_started">Get started</string>
+    <string name="onboarding_starter_tools_title">Enable safe everyday tools</string>
+    <string name="onboarding_starter_tools_summary">Allows opening apps, timers, flashlight, volume and daily briefings. Calls and messages stay off until you enable them.</string>
+    <string name="onboarding_finish">Finish setup</string>
+</resources>

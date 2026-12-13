@@ -104,9 +104,37 @@ class SettingsViewModel @Inject constructor(
             settingsRepository.setGoogleSearchGrounding(value.googleSearchGrounding)
             settingsRepository.setDirectCallsEnabled(value.directCallsEnabled)
             settingsRepository.setListenForStopWhileSpeaking(value.listenForStopWhileSpeaking)
+            settingsRepository.setSoundCuesEnabled(value.soundCuesEnabled)
+            settingsRepository.updateGenerationConfig(value.temperature, value.maxOutputTokens)
+            settingsRepository.setLiveIdleTimeoutSeconds(value.liveIdleTimeoutSeconds)
             mutableState.update { it.copy(saved = true, error = null) }
             onComplete()
         }
+    }
+
+    fun applyToolPreset(preset: String): Pair<Boolean, Map<String, Boolean>> {
+        val everyday = setOf(
+            "open_app", "list_installed_apps", "open_url", "web_search",
+            "set_alarm", "set_timer", "calendar_event", "flashlight",
+            "volume", "media_control", "navigation", "device_info",
+            "wifi_settings", "bluetooth_settings", "daily_briefing"
+        )
+        val allExceptDirectCall = everyday + setOf(
+            "call", "message", "brightness", "get_contacts", "read_calendar",
+            "current_location", "clipboard_read", "notification_summary",
+            "remember_fact", "forget_fact"
+        )
+        val (enabled, toggles) = when (preset) {
+            "SAFE" -> false to allExceptDirectCall.plus("call_direct").associateWith { false }
+            "EVERYDAY" -> true to (allExceptDirectCall.plus("call_direct")).associateWith { it in everyday }
+            "FULL" -> true to (allExceptDirectCall.associateWith { true } + ("call_direct" to false))
+            else -> return mutableState.value.settings.toolsEnabled to mutableState.value.settings.toolToggles
+        }
+        viewModelScope.launch {
+            settingsRepository.setToolsEnabled(enabled)
+            settingsRepository.setToolTogglesBatch(toggles)
+        }
+        return enabled to toggles
     }
 
     fun clearHistory() { viewModelScope.launch { chatRepository.clearAll(); File(context.filesDir, "zyra_images").deleteRecursively(); mutableState.update { it.copy(messages = emptyList()) } } }

@@ -2,6 +2,7 @@ package com.safari.zyra.core.ui
 
 import android.app.ActivityManager
 import android.content.Context
+import android.os.Build
 
 enum class PerformanceTier {
     BASIC, MID, HIGH;
@@ -12,12 +13,12 @@ enum class PerformanceTier {
 
     companion object {
         fun current(context: Context): PerformanceTier {
-            val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            val memoryClassMb = manager.memoryClass
+            val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            if (manager?.isLowRamDevice == true) return BASIC
             return when {
-                manager.isLowRamDevice || memoryClassMb <= 128 -> BASIC
-                memoryClassMb <= 256 -> MID
-                else -> HIGH
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> HIGH
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> MID
+                else -> BASIC
             }
         }
     }

@@ -23,7 +23,9 @@ interface GeminiClient {
         systemPrompt: String,
         history: List<GeminiTurn>,
         userText: String,
-        image: GeminiImage? = null
+        image: GeminiImage? = null,
+        temperature: Float? = null,
+        maxOutputTokens: Int? = null
     ): Flow<String>
 
     suspend fun testConnection(apiKey: String, modelId: String, systemPrompt: String): String

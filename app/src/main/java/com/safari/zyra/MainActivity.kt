@@ -80,6 +80,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleSharedContent(source: Intent?) {
+        val assistantPrompt = source?.getStringExtra(ZyraAssistantService.EXTRA_PROMPT)?.takeIf { it.isNotBlank() }
+        if (assistantPrompt != null) {
+            source.removeExtra(ZyraAssistantService.EXTRA_PROMPT)
+            sharedText = assistantPrompt
+            return
+        }
         val shared = parseSharedContent(source) ?: return
         sharedText = shared.text
         sharedImage = shared.image

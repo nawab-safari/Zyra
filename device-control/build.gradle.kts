@@ -18,6 +18,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     ksp(libs.hilt.compiler)
     testImplementation(libs.junit)
+    testImplementation(libs.json)
     testImplementation(libs.mockk)
     testImplementation(libs.kotlinx.coroutines.test)
 }
