@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_header">زائرا  •  سیٹ اپ</string>
+    <string name="onboarding_welcome_body">آپ کی ذاتی اے آئی اسسٹنٹ، آپ کی اپنی Gemini API کلید کے ساتھ۔ سیٹ اپ میں صرف ایک منٹ لگے گا۔</string>
+    <string name="onboarding_get_started">شروع کریں</string>
+    <string name="onboarding_starter_tools_title">روزمرہ کے محفوظ ٹولز فعال کریں</string>
+    <string name="onboarding_starter_tools_summary">ایپس کھولنے، ٹائمر، فلیش لائٹ، والیوم اور روزانہ بریفنگ کی اجازت دیتا ہے۔ کالز اور پیغامات بند رہیں گے۔</string>
+    <string name="onboarding_finish">سیٹ اپ مکمل کریں</string>
+</resources>

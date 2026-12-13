@@ -8,8 +8,10 @@ import com.safari.zyra.core.data.security.ApiKeyStore
 import com.safari.zyra.core.network.GeminiClient
 import com.safari.zyra.core.network.GeminiToolConversationClient
 import com.safari.zyra.core.network.GeminiTurn
+import com.safari.zyra.device.control.LocalFastPath
 import com.safari.zyra.device.control.ToolExecutionEngine
 import com.safari.zyra.device.control.ToolRegistry
+import com.safari.zyra.device.control.ToolResult
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -65,7 +67,10 @@ class VoiceSession @Inject constructor(
         }
         scope.launch {
             stopInternal()
-            val language = settings.settings.first().voiceLanguage
+            val config = settings.settings.first()
+            settings.recordVoiceSessionTimestamp(System.currentTimeMillis())
+            if (config.soundCuesEnabled) playVoiceCue(android.media.ToneGenerator.TONE_PROP_BEEP)
+            val language = config.voiceLanguage
             try {
                 mutableState.value = VoiceStateMachine.reduce(mutableState.value, VoiceStateMachine.Event.StartListening)
                 speech.start(
@@ -109,6 +114,23 @@ class VoiceSession @Inject constructor(
         mutableState.value = VoiceStateMachine.reduce(mutableState.value, VoiceStateMachine.Event.StartThinking(transcript))
         chat.add(ChatMessage(role = "user", text = transcript, conversation_id = conversationId))
         val config = settings.settings.first()
+
+        LocalFastPath.tryExecute(transcript, config, toolEngine)?.let { (matched, fastResult) ->
+            val spokenText = when (fastResult) {
+                is ToolResult.NeedsUserAction -> "Please confirm ${matched.toolName} on the screen."
+                else -> fastResult.detail
+            }
+            mutableState.value = VoiceStateMachine.reduce(mutableState.value, VoiceStateMachine.Event.Speak(transcript, spokenText))
+            tts.speak(spokenText, config.voiceLanguage, config.voiceSpeed, config.voicePitch, config.voiceName)
+            while (tts.isSpeaking()) delay(120)
+            speech.cancel()
+            speech.destroy()
+            chat.add(ChatMessage(role = "assistant", text = spokenText, conversation_id = conversationId))
+            if (config.soundCuesEnabled) playVoiceCue(android.media.ToneGenerator.TONE_PROP_ACK)
+            mutableState.value = VoiceState.Idle
+            return
+        }
+
         sentenceBuffer = StringBuilder()
         bargeInStarted = false
         responseJob = scope.launch {
@@ -254,5 +276,19 @@ class VoiceSession @Inject constructor(
             .replace(Regex("""\s+"""), " ")
             .trim()
         return normalized in setOf("stop", "stop speaking", "cancel", "bas", "bas karo", "ruk jao", "ruko")
+    }
+
+    private fun playVoiceCue(tone: Int) {
+        Thread {
+            var gen: android.media.ToneGenerator? = null
+            try {
+                gen = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 24)
+                gen.startTone(tone, 70)
+                Thread.sleep(110)
+            } catch (_: Throwable) {
+            } finally {
+                runCatching { gen?.release() }
+            }
+        }.apply { isDaemon = true; start() }
     }
 }

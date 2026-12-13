@@ -57,7 +57,7 @@ class OnboardingViewModel @Inject constructor(
     fun selectTextModel(id: String) = mutableState.update { it.copy(selectedTextModel = id) }
     fun selectLiveModel(id: String) = mutableState.update { it.copy(selectedLiveModel = id) }
 
-    fun finish(language: String, onComplete: () -> Unit) {
+    fun finish(language: String, enableStarterTools: Boolean = false, onComplete: () -> Unit) {
         val current = mutableState.value
         if (current.selectedTextModel.isBlank()) {
             mutableState.update { it.copy(error = "Choose a text model before continuing.") }
@@ -67,6 +67,24 @@ class OnboardingViewModel @Inject constructor(
             settings.updateTextModelId(current.selectedTextModel)
             settings.updateLiveModelId(current.selectedLiveModel)
             settings.updateVoiceSettings(language, 1f, 1f)
+            if (enableStarterTools) {
+                settings.setToolsEnabled(true)
+                settings.setToolTogglesBatch(
+                    mapOf(
+                        "open_app" to true,
+                        "list_installed_apps" to true,
+                        "open_url" to true,
+                        "web_search" to true,
+                        "set_alarm" to true,
+                        "set_timer" to true,
+                        "flashlight" to true,
+                        "volume" to true,
+                        "media_control" to true,
+                        "device_info" to true,
+                        "daily_briefing" to true
+                    )
+                )
+            }
             settings.setOnboardingCompleted(true)
             onComplete()
         }

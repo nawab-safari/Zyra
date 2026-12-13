@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import com.safari.zyra.core.data.memory.MemoryFact
 
@@ -35,7 +36,7 @@ class ZyraDatabaseMigrationTest {
         old.close()
 
         database = Room.databaseBuilder(context, ZyraDatabase::class.java, name)
-            .addMigrations(ZyraDatabase.MIGRATION_2_3, ZyraDatabase.MIGRATION_3_4)
+            .addMigrations(ZyraDatabase.MIGRATION_2_3, ZyraDatabase.MIGRATION_3_4, ZyraDatabase.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
         val migrated = database!!.chatMessageDao().latest(5, 1)
@@ -46,5 +47,9 @@ class ZyraDatabaseMigrationTest {
         assertNotNull(database!!.conversationDao().getById(1))
         database!!.memoryFactDao().upsert(MemoryFact(factKey = "language", factValue = "Roman Urdu"))
         assertEquals("Roman Urdu", database!!.memoryFactDao().latest(5).single().factValue)
+        database!!.actionLogDao().upsert(
+            com.safari.zyra.core.data.audit.ActionLogEntity("id-1", "device_info", "check", "SUCCESS", "ok", 100L)
+        )
+        assertEquals(1, database!!.actionLogDao().observeRecent(5).first().size)
     }
 }

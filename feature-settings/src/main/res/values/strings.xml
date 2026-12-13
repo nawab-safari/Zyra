@@ -3,4 +3,12 @@
     <string name="listen_for_stop_title">Listen for stop while speaking</string>
     <string name="listen_for_stop_summary">Best with headphones. Zyra listens for a stop command while speaking; off by default.</string>
     <string name="install_tts_language_data">Install missing text-to-speech language data</string>
+    <string name="settings_tab_brain">Brain</string>
+    <string name="settings_tab_voice">Voice</string>
+    <string name="settings_tab_tools">Tools</string>
+    <string name="settings_tab_privacy">Privacy</string>
+    <string name="settings_sound_cues_title">Subtle audio cues</string>
+    <string name="settings_sound_cues_summary">Play soft tones when voice starts or an action succeeds.</string>
+    <string name="settings_privacy_dashboard">Privacy dashboard</string>
+    <string name="settings_battery_help">Battery and autostart guide</string>
 </resources>

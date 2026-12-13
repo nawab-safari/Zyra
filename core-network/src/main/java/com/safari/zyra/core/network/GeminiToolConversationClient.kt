@@ -25,7 +25,23 @@ class GeminiToolConversationClient @Inject constructor(
     ): Flow<String> = flow {
         val config = settings.settings.first()
         val key = apiKeyStore.read()
-        val turns = history.map {
+        if (key.isBlank()) throw GeminiFailure.MissingKey()
+        if (config.textModelId.isBlank()) throw GeminiFailure.MissingModel()
+        val summary = history.firstOrNull { it.role == "summary" }?.text.orEmpty()
+        var remainingTokens = HISTORY_TOKEN_BUDGET
+        val budgetedHistory = history.asSequence()
+            .filter { it.role != "summary" }
+            .toList()
+            .asReversed()
+            .takeWhile { turn ->
+                val cost = (turn.text.length + 3) / 4 + 4
+                if (cost > remainingTokens) false else { remainingTokens -= cost; true }
+            }
+            .asReversed()
+        val basePrompt = systemPromptOverride ?: config.systemPrompt
+        val effectivePrompt = if (summary.isBlank()) basePrompt
+            else "$basePrompt\n\nRolling conversation summary (older turns):\n$summary"
+        val turns = budgetedHistory.map {
             GeminiToolTurn(
                 if (it.role == "assistant" || it.role == "model") "model" else "user",
                 listOf(GeminiPart.Text(it.text))
@@ -47,12 +63,18 @@ class GeminiToolConversationClient @Inject constructor(
             ): Flow<GeminiPart> = model.streamGenerate(
                 key,
                 config.textModelId,
-                systemPromptOverride ?: config.systemPrompt,
+                effectivePrompt,
                 contents,
                 declarations,
-                config.googleSearchGrounding
+                config.googleSearchGrounding,
+                config.temperature,
+                config.maxOutputTokens
             )
         }, executor)
         loop.stream(turns, declarations).collect { emit(it) }
+    }
+
+    private companion object {
+        const val HISTORY_TOKEN_BUDGET = 12_000
     }
 }

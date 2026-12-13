@@ -7,14 +7,16 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.provider.CalendarContract
+import android.provider.ContactsContract
 import android.provider.Settings
 import com.safari.zyra.core.data.SettingsRepository
 import kotlinx.coroutines.flow.first
-import android.telephony.TelephonyManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -45,25 +47,63 @@ class AndroidToolFactory @Inject constructor(@ApplicationContext private val con
             launch(Intent(Intent.ACTION_WEB_SEARCH).putExtra("query", query))
             ToolResult.Success("Opened a web search for: $query")
         },
-        tool("open_app", "Open an installed app by exact package name or visible launcher label.", JSONObject()
+        tool("open_app", "Open an installed app by exact package name or launcher label.", JSONObject()
             .put("type", "OBJECT").put("properties", JSONObject()
                 .put("package", JSONObject().put("type", "STRING"))
                 .put("label", JSONObject().put("type", "STRING"))), ToolRisk.LOW) { args ->
             val packageName = args.optString("package").takeIf { it.isNotBlank() }
             val label = args.optString("label").trim()
-            val target = packageName ?: context.packageManager.queryIntentActivities(
+            val launchables = context.packageManager.queryIntentActivities(
                 Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_ALL
-            ).firstOrNull { it.loadLabel(context.packageManager).toString().equals(label, true) }?.activityInfo?.packageName
-                ?: return@tool ToolResult.Failed("I couldn't find an installed app with that exact label.")
+            )
+            val target = packageName ?: launchables.firstOrNull {
+                it.loadLabel(context.packageManager).toString().equals(label, true)
+            }?.activityInfo?.packageName ?: if (label.length >= 2) {
+                launchables
+                    .map { it to it.loadLabel(context.packageManager).toString() }
+                    .filter { (_, appLabel) -> appLabel.contains(label, ignoreCase = true) }
+                    .minByOrNull { (_, appLabel) -> appLabel.length }
+                    ?.first?.activityInfo?.packageName
+            } else {
+                null
+            } ?: return@tool ToolResult.Failed("I couldn't find an installed app matching \"$label\".")
             val intent = context.packageManager.getLaunchIntentForPackage(target)
                 ?: return@tool ToolResult.Failed("That app has no launchable activity.")
             launch(intent); ToolResult.Success("Opened the app.")
+        },
+        tool("list_installed_apps", "List installed launchable apps on the phone so Zyra can open the right one.", JSONObject()
+            .put("type", "OBJECT").put("properties", JSONObject()
+                .put("filter", JSONObject().put("type", "STRING").put("description", "Optional text filter"))), ToolRisk.LOW) { args ->
+            val filter = args.optString("filter").trim()
+            val apps = context.packageManager.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_ALL
+            ).map { resolve ->
+                resolve.loadLabel(context.packageManager).toString() to resolve.activityInfo.packageName
+            }.distinctBy { it.second }
+                .filter { (name, pkg) -> filter.isBlank() || name.contains(filter, true) || pkg.contains(filter, true) }
+                .sortedBy { it.first.lowercase() }
+                .take(80)
+            if (apps.isEmpty()) ToolResult.Failed("No matching installed apps were found.")
+            else ToolResult.Success(apps.joinToString("\n") { "${it.first} (${it.second})" })
         },
         tool("call", "Open the phone dialer with a number. The user places the call.", stringSchema("number", "Phone number to dial."), ToolRisk.HIGH) { args ->
             val number = ToolArgumentValidator.requiredString(args, "number", 40)
             require(number.matches(Regex("[+0-9*#(). -]{3,40}"))) { "Phone number contains unsupported characters." }
             launch(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
             ToolResult.Success("Opened the dialer with this number; tap Call to continue.")
+        },
+        tool("call_direct", "Place a direct phone call immediately after explicit user opt-in, permission, and exact confirmation.", stringSchema("number", "Phone number to call directly."), ToolRisk.HIGH, setOf(Manifest.permission.CALL_PHONE)) { args ->
+            val current = settings.settings.first()
+            if (!current.toolsEnabled || !current.directCallsEnabled) {
+                return@tool ToolResult.Denied("Direct calling is disabled in Settings.")
+            }
+            if (context.checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+                return@tool ToolResult.Denied("CALL_PHONE permission is required for direct calls.")
+            }
+            val number = ToolArgumentValidator.requiredString(args, "number", 40)
+            require(number.matches(Regex("[+0-9*#(). -]{3,40}"))) { "Phone number contains unsupported characters." }
+            launch(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
+            ToolResult.Success("Started a direct phone call to $number.")
         },
         tool("message", "Prefill an SMS message; the user must press Send.", JSONObject()
             .put("type", "OBJECT").put("properties", JSONObject()
@@ -170,8 +210,9 @@ class AndroidToolFactory @Inject constructor(@ApplicationContext private val con
         tool("device_info", "Read battery and connectivity status.", JSONObject().put("type", "OBJECT").put("properties", JSONObject()), ToolRisk.LOW) {
             val battery = context.getSystemService(BatteryManager::class.java)
             val percent = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
-            val connected = cm.activeNetworkInfo?.isConnected == true
+            val cm = context.getSystemService(ConnectivityManager::class.java)
+            val capabilities = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+            val connected = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
             val localTime = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm z", java.util.Locale.getDefault()).format(java.util.Date())
             ToolResult.Success("Local time: " + localTime + ". Battery: " + (if (percent >= 0) "$percent%" else "unavailable") +
                 ". Internet connectivity: " + (if (connected) "connected" else "not connected") + ".")
@@ -186,6 +227,10 @@ class AndroidToolFactory @Inject constructor(@ApplicationContext private val con
         },
         tool("current_location", "Read the most recent device location only when the user asks.", JSONObject()
             .put("type", "OBJECT").put("properties", JSONObject()), ToolRisk.MEDIUM, setOf(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+            if (context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+                context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                return@tool ToolResult.Denied("Location permission is required to read your recent location.")
+            }
             val manager = context.getSystemService(android.location.LocationManager::class.java)
             val location = manager.getProviders(true).asSequence()
                 .mapNotNull { provider -> runCatching { manager.getLastKnownLocation(provider) }.getOrNull() }
@@ -211,7 +256,7 @@ class AndroidToolFactory @Inject constructor(@ApplicationContext private val con
             }
             val items = ZyraNotificationListener.items.value
             if (items.isEmpty()) ToolResult.Success("No recent notification text is available.")
-            else ToolResult.Success(items.take(15).joinToString("\\n") {
+            else ToolResult.Success(items.take(15).joinToString("\n") {
                 val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it.postedAt))
                 time + " · " + it.packageName + " · " + it.title + ": " + it.text
             }.take(4_000))
@@ -223,10 +268,101 @@ class AndroidToolFactory @Inject constructor(@ApplicationContext private val con
                 launch(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")))
                 return@tool ToolResult.NeedsUserAction("Android opened the Modify system settings permission page. Grant permission, then retry brightness.")
             }
-            val percent = args.getInt("percent"); require(percent in 1..100) { "Brightness must be from 1 to 100 percent." }
-            val changed = Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, percent * 255 / 100)
+            val percent = args.getInt("percent"); require(percent in 0..100) { "Brightness must be from 0 to 100 percent." }
+            val changed = Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, (percent * 255 / 100).coerceIn(0, 255))
             if (changed) ToolResult.Success("Set screen brightness to approximately $percent percent.")
             else ToolResult.Failed("Android did not accept the brightness change.")
+        },
+        tool("get_contacts", "Look up a contact phone number by name when the user asks to call or message someone.", stringSchema("name", "Contact name to search."), ToolRisk.MEDIUM, setOf(Manifest.permission.READ_CONTACTS)) { args ->
+            if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                return@tool ToolResult.Denied("Contacts permission is required to search contacts.")
+            }
+            val query = ToolArgumentValidator.requiredString(args, "name", 80)
+            val results = mutableListOf<String>()
+            val projection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?",
+                arrayOf("%$query%"),
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+            )?.use { cursor ->
+                val nameCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext() && results.size < 10) {
+                    val name = cursor.getString(nameCol).orEmpty().trim()
+                    val num = cursor.getString(numCol).orEmpty().trim()
+                    if (name.isNotBlank() && num.isNotBlank()) results += "$name: $num"
+                }
+            }
+            if (results.isEmpty()) ToolResult.Failed("No contact matching \"$query\" was found.")
+            else ToolResult.Success(results.distinct().joinToString("\n"))
+        },
+        tool("read_calendar", "Read upcoming calendar events for the next 1 to 14 days.", JSONObject()
+            .put("type", "OBJECT").put("properties", JSONObject()
+                .put("days", JSONObject().put("type", "INTEGER").put("description", "Days ahead to read (1-14, default 1)"))), ToolRisk.MEDIUM, setOf(Manifest.permission.READ_CALENDAR)) { args ->
+            if (context.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+                return@tool ToolResult.Denied("Calendar permission is required to read calendar events.")
+            }
+            val days = args.optInt("days", 1).coerceIn(1, 14)
+            val start = System.currentTimeMillis()
+            val end = start + days * 86_400_000L
+            val events = mutableListOf<String>()
+            val projection = arrayOf(
+                CalendarContract.Instances.TITLE,
+                CalendarContract.Instances.BEGIN,
+                CalendarContract.Instances.ALL_DAY
+            )
+            val formatter = java.text.SimpleDateFormat("EEE MMM d, HH:mm", java.util.Locale.getDefault())
+            CalendarContract.Instances.query(context.contentResolver, projection, start, end)?.use { cursor ->
+                val titleCol = cursor.getColumnIndexOrThrow(CalendarContract.Instances.TITLE)
+                val beginCol = cursor.getColumnIndexOrThrow(CalendarContract.Instances.BEGIN)
+                val allDayCol = cursor.getColumnIndexOrThrow(CalendarContract.Instances.ALL_DAY)
+                while (cursor.moveToNext() && events.size < 20) {
+                    val title = cursor.getString(titleCol).orEmpty().ifBlank { "Untitled event" }
+                    val begin = cursor.getLong(beginCol)
+                    val allDay = cursor.getInt(allDayCol) == 1
+                    val timeLabel = if (allDay) "All day" else formatter.format(java.util.Date(begin))
+                    events += "$timeLabel — $title"
+                }
+            }
+            if (events.isEmpty()) ToolResult.Success("No calendar events scheduled in the next $days day(s).")
+            else ToolResult.Success(events.joinToString("\n"))
+        },
+        tool("daily_briefing", "Read a quick morning/daily briefing with local time, battery, connectivity, and optional calendar/notifications.", JSONObject()
+            .put("type", "OBJECT").put("properties", JSONObject()), ToolRisk.LOW) {
+            val battery = context.getSystemService(BatteryManager::class.java)
+            val percent = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            val cm = context.getSystemService(ConnectivityManager::class.java)
+            val connected = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+                ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            val localTime = java.text.SimpleDateFormat("EEEE, MMM d · HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+            val parts = mutableListOf(
+                "Time: $localTime",
+                "Battery: " + (if (percent >= 0) "$percent%" else "unavailable"),
+                "Network: " + (if (connected) "Connected" else "Offline")
+            )
+            if (context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) {
+                val now = System.currentTimeMillis()
+                val end = now + 86_400_000L
+                val count = runCatching {
+                    CalendarContract.Instances.query(
+                        context.contentResolver,
+                        arrayOf(CalendarContract.Instances.TITLE),
+                        now,
+                        end
+                    )?.use { it.count } ?: 0
+                }.getOrDefault(0)
+                parts += "Calendar (next 24h): $count event(s)"
+            }
+            val current = settings.settings.first()
+            if (current.toolsEnabled && current.toolToggles["notification_summary"] == true) {
+                parts += "Recent notifications buffered: ${ZyraNotificationListener.items.value.size}"
+            }
+            ToolResult.Success(parts.joinToString("\n"))
         }
     )
 

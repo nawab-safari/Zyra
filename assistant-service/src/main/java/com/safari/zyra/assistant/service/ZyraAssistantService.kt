@@ -48,6 +48,11 @@ class ZyraAssistantService : Service() {
             isRunning = false
             stopSelf()
             START_NOT_STICKY
+        } catch (_: IllegalStateException) {
+            // Covers API 31+ ForegroundServiceStartNotAllowedException when background-restricted.
+            isRunning = false
+            stopSelf()
+            START_NOT_STICKY
         }
     }
 
@@ -66,14 +71,13 @@ class ZyraAssistantService : Service() {
             Notification.Builder(this, CHANNEL_ID)
         } else {
             @Suppress("DEPRECATION")
-            Notification.Builder(this)
+            Notification.Builder(this).setPriority(Notification.PRIORITY_LOW)
         }
         builder.setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Zyra assistant")
             .setContentText("Assistant service active · Hey Zyra wake word is off")
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
-            .setPriority(Notification.PRIORITY_LOW)
         if (talkPending != null) {
             builder.addAction(Notification.Action.Builder(
                 android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_btn_speak_now),
@@ -107,6 +111,7 @@ class ZyraAssistantService : Service() {
         const val ACTION_START = "com.safari.zyra.action.START_ASSISTANT"
         const val ACTION_STOP = "com.safari.zyra.action.STOP_ASSISTANT"
         const val EXTRA_OPEN_VOICE = "com.safari.zyra.extra.OPEN_VOICE"
+        const val EXTRA_PROMPT = "com.safari.zyra.extra.PROMPT"
         const val NOTIFICATION_ID = 8301
         const val CHANNEL_ID = "zyra_assistant"
         @Volatile var isRunning: Boolean = false

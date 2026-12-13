@@ -9,7 +9,9 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.utils.io.readUTF8Line
+import java.io.IOException
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -24,7 +26,9 @@ class GeminiRestToolModel @Inject constructor(private val http: HttpClient) {
         systemPrompt: String,
         contents: List<GeminiToolTurn>,
         declarations: List<GeminiFunctionDeclaration>,
-        googleSearchGrounding: Boolean = false
+        googleSearchGrounding: Boolean = false,
+        temperature: Float? = null,
+        maxOutputTokens: Int? = null
     ): Flow<GeminiPart> = flow {
         require(apiKey.isNotBlank()) { "Add your Gemini API key in Settings." }
         val cleanModel = modelId.trim().removePrefix("models/")
@@ -58,15 +62,37 @@ class GeminiRestToolModel @Inject constructor(private val http: HttpClient) {
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
             .put("contents", contentJson)
-            .put("tools", tools)
-        val response = http.post("https://generativelanguage.googleapis.com/v1beta/models/" + cleanModel + ":streamGenerateContent?alt=sse") {
-            header("x-goog-api-key", apiKey)
-            header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
-            setBody(body.toString())
+            .apply {
+                if (tools.length() > 0) put("tools", tools)
+                if (temperature != null || maxOutputTokens != null) {
+                    val genConfig = JSONObject()
+                    temperature?.let { genConfig.put("temperature", it.coerceIn(0f, 2f).toDouble()) }
+                    maxOutputTokens?.let { genConfig.put("maxOutputTokens", it.coerceIn(256, 8192)) }
+                    put("generationConfig", genConfig)
+                }
+            }
+        val response = try {
+            http.post("https://generativelanguage.googleapis.com/v1beta/models/" + cleanModel + ":streamGenerateContent?alt=sse") {
+                header("x-goog-api-key", apiKey.trim())
+                header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                setBody(body.toString())
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (io: IOException) {
+            throw GeminiFailure.Offline(io)
         }
         if (response.status != HttpStatusCode.OK) {
-            val errorLine = response.bodyAsChannel().readUTF8Line().orEmpty()
-            kotlin.error("Gemini function-calling request failed (HTTP " + response.status.value + "): " + errorLine.take(400))
+            val errorChannel = response.bodyAsChannel()
+            val errorBody = buildString {
+                while (true) append(errorChannel.readUTF8Line() ?: break)
+            }
+            val message = runCatching { JSONObject(errorBody).optJSONObject("error")?.optString("message") }.getOrNull().orEmpty()
+            throw when (response.status.value) {
+                401, 403 -> GeminiFailure.Unauthorized()
+                429 -> GeminiFailure.RateLimited()
+                else -> GeminiFailure.Http(message.ifBlank { "Gemini function-calling request failed (HTTP ${response.status.value})." })
+            }
         }
         val channel = response.bodyAsChannel()
         val groundingSources = linkedSetOf<Pair<String, String>>()
@@ -75,7 +101,9 @@ class GeminiRestToolModel @Inject constructor(private val http: HttpClient) {
             if (!line.startsWith("data:")) continue
             val payload = line.removePrefix("data:").trim()
             if (payload.isBlank() || payload == "[DONE]") continue
-            val root = JSONObject(payload)
+            val root = runCatching { JSONObject(payload) }.getOrElse {
+                throw GeminiFailure.Http("Gemini returned an unreadable streaming response.")
+            }
             val candidate = root.optJSONArray("candidates")?.optJSONObject(0)
             val chunks = candidate?.optJSONObject("groundingMetadata")?.optJSONArray("groundingChunks")
             if (chunks != null) for (i in 0 until chunks.length()) {

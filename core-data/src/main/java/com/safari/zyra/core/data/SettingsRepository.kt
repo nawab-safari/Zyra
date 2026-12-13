@@ -18,9 +18,15 @@ interface SettingsRepository {
     suspend fun setAutoTitle(enabled: Boolean)
     suspend fun setToolsEnabled(enabled: Boolean)
     suspend fun setToolEnabled(name: String, enabled: Boolean)
+    suspend fun setToolTogglesBatch(toggles: Map<String, Boolean>) {}
     suspend fun setMemoryConsent(accepted: Boolean)
     suspend fun setMemoryEnabled(enabled: Boolean)
     suspend fun setGoogleSearchGrounding(enabled: Boolean)
     suspend fun setDirectCallsEnabled(enabled: Boolean)
     suspend fun setListenForStopWhileSpeaking(enabled: Boolean)
+    suspend fun setSoundCuesEnabled(enabled: Boolean) {}
+    suspend fun updateGenerationConfig(temperature: Float, maxOutputTokens: Int) {}
+    suspend fun setLiveIdleTimeoutSeconds(seconds: Int) {}
+    suspend fun setLiveNoticeAccepted(accepted: Boolean) {}
+    suspend fun recordVoiceSessionTimestamp(timestampMillis: Long = System.currentTimeMillis()) {}
 }

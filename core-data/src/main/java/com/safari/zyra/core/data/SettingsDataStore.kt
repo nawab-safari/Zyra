@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import org.json.JSONObject
 import androidx.datastore.preferences.preferencesDataStore
@@ -40,6 +42,12 @@ class SettingsDataStore @Inject constructor(
     private val googleSearchKey = booleanPreferencesKey("google_search_grounding")
     private val directCallsKey = booleanPreferencesKey("direct_calls_enabled")
     private val listenForStopKey = booleanPreferencesKey("listen_for_stop_while_speaking")
+    private val soundCuesKey = booleanPreferencesKey("sound_cues_enabled")
+    private val temperatureKey = floatPreferencesKey("generation_temperature")
+    private val maxOutputTokensKey = intPreferencesKey("generation_max_output_tokens")
+    private val liveIdleTimeoutKey = intPreferencesKey("live_idle_timeout_seconds")
+    private val liveNoticeAcceptedKey = booleanPreferencesKey("live_notice_accepted")
+    private val lastVoiceSessionAtKey = longPreferencesKey("last_voice_session_at")
 
     override val reduceEffects: Flow<Boolean> = context.zyraPreferences.data.map { it[reduceEffectsKey] ?: false }
     override val onboardingCompleted: Flow<Boolean> = context.zyraPreferences.data.map { it[onboardingKey] ?: false }
@@ -66,7 +74,13 @@ class SettingsDataStore @Inject constructor(
             memoryConsentAsked = prefs[memoryConsentKey] ?: false,
             googleSearchGrounding = prefs[googleSearchKey] ?: false,
             directCallsEnabled = prefs[directCallsKey] ?: false,
-            listenForStopWhileSpeaking = prefs[listenForStopKey] ?: false
+            listenForStopWhileSpeaking = prefs[listenForStopKey] ?: false,
+            soundCuesEnabled = prefs[soundCuesKey] ?: false,
+            temperature = (prefs[temperatureKey] ?: 0.7f).coerceIn(0f, 2f),
+            maxOutputTokens = (prefs[maxOutputTokensKey] ?: 2048).coerceIn(256, 8192),
+            liveIdleTimeoutSeconds = (prefs[liveIdleTimeoutKey] ?: 120).coerceIn(30, 600),
+            liveNoticeAccepted = prefs[liveNoticeAcceptedKey] ?: false,
+            lastVoiceSessionAt = prefs[lastVoiceSessionAtKey] ?: 0L
         )
     }
 
@@ -105,4 +119,27 @@ class SettingsDataStore @Inject constructor(
     override suspend fun setGoogleSearchGrounding(enabled: Boolean) { context.zyraPreferences.edit { it[googleSearchKey] = enabled } }
     override suspend fun setDirectCallsEnabled(enabled: Boolean) { context.zyraPreferences.edit { it[directCallsKey] = enabled } }
     override suspend fun setListenForStopWhileSpeaking(enabled: Boolean) { context.zyraPreferences.edit { it[listenForStopKey] = enabled } }
+    override suspend fun setToolTogglesBatch(toggles: Map<String, Boolean>) {
+        context.zyraPreferences.edit { prefs ->
+            val json = runCatching { JSONObject(prefs[toolTogglesKey].orEmpty()) }.getOrDefault(JSONObject())
+            toggles.forEach { (name, enabled) -> json.put(name, enabled) }
+            prefs[toolTogglesKey] = json.toString()
+        }
+    }
+    override suspend fun setSoundCuesEnabled(enabled: Boolean) { context.zyraPreferences.edit { it[soundCuesKey] = enabled } }
+    override suspend fun updateGenerationConfig(temperature: Float, maxOutputTokens: Int) {
+        context.zyraPreferences.edit {
+            it[temperatureKey] = temperature.coerceIn(0f, 2f)
+            it[maxOutputTokensKey] = maxOutputTokens.coerceIn(256, 8192)
+        }
+    }
+    override suspend fun setLiveIdleTimeoutSeconds(seconds: Int) {
+        context.zyraPreferences.edit { it[liveIdleTimeoutKey] = seconds.coerceIn(30, 600) }
+    }
+    override suspend fun setLiveNoticeAccepted(accepted: Boolean) {
+        context.zyraPreferences.edit { it[liveNoticeAcceptedKey] = accepted }
+    }
+    override suspend fun recordVoiceSessionTimestamp(timestampMillis: Long) {
+        context.zyraPreferences.edit { it[lastVoiceSessionAtKey] = timestampMillis }
+    }
 }

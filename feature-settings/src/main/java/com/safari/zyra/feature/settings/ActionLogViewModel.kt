@@ -8,6 +8,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.StateFlow
 
 @HiltViewModel
-class ActionLogViewModel @Inject constructor(logger: ToolAuditLogger) : ViewModel() {
+class ActionLogViewModel @Inject constructor(private val logger: ToolAuditLogger) : ViewModel() {
     val entries: StateFlow<List<ToolAuditEntry>> = logger.entries
+    fun clear() = logger.clear()
 }

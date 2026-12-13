@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.safari.zyra.core.data.SettingsDataStore
 import com.safari.zyra.core.data.SettingsRepository
+import com.safari.zyra.core.data.audit.ActionLogDao
 import com.safari.zyra.core.data.chat.ChatMessageDao
 import com.safari.zyra.core.data.chat.ChatRepository
 import com.safari.zyra.core.data.chat.ConversationDao
@@ -51,7 +52,12 @@ abstract class AppBindingsModule {
         @Provides @Singleton
         fun provideDatabase(@ApplicationContext context: Context): ZyraDatabase =
             Room.databaseBuilder(context, ZyraDatabase::class.java, "zyra_chat.db")
-                .addMigrations(ZyraDatabase.MIGRATION_1_2, ZyraDatabase.MIGRATION_2_3, ZyraDatabase.MIGRATION_3_4)
+                .addMigrations(
+                    ZyraDatabase.MIGRATION_1_2,
+                    ZyraDatabase.MIGRATION_2_3,
+                    ZyraDatabase.MIGRATION_3_4,
+                    ZyraDatabase.MIGRATION_4_5
+                )
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                         db.execSQL("INSERT OR IGNORE INTO conversations (id, title, createdAt, updatedAt) VALUES (1, 'New chat', 0, 0)")
@@ -62,6 +68,7 @@ abstract class AppBindingsModule {
         @Provides fun provideChatDao(database: ZyraDatabase): ChatMessageDao = database.chatMessageDao()
         @Provides fun provideConversationDao(database: ZyraDatabase): ConversationDao = database.conversationDao()
         @Provides fun provideMemoryFactDao(database: ZyraDatabase): MemoryFactDao = database.memoryFactDao()
+        @Provides fun provideActionLogDao(database: ZyraDatabase): ActionLogDao = database.actionLogDao()
 
         @Provides @Singleton
         fun provideHttpClient(): HttpClient = HttpClient(OkHttp) {

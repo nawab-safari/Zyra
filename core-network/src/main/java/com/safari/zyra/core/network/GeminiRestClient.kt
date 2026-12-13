@@ -33,7 +33,9 @@ class GeminiRestClient @Inject constructor(
         systemPrompt: String,
         history: List<GeminiTurn>,
         userText: String,
-        image: GeminiImage?
+        image: GeminiImage?,
+        temperature: Float?,
+        maxOutputTokens: Int?
     ): Flow<String> = flow {
         requireCredentials(apiKey, modelId)
         val contents = JSONArray()
@@ -64,6 +66,12 @@ class GeminiRestClient @Inject constructor(
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", instructions))))
             .put("contents", contents)
+        if (temperature != null || maxOutputTokens != null) {
+            val genConfig = JSONObject()
+            temperature?.let { genConfig.put("temperature", it.coerceIn(0f, 2f).toDouble()) }
+            maxOutputTokens?.let { genConfig.put("maxOutputTokens", it.coerceIn(256, 8192)) }
+            body.put("generationConfig", genConfig)
+        }
 
         var emittedAnyText = false
         var attempt = 0

@@ -1,8 +1,11 @@
 package com.safari.zyra.device.control
 
+import android.content.Context
+import android.content.pm.PackageManager
 import com.safari.zyra.core.data.SettingsRepository
 import com.safari.zyra.core.network.GeminiToolExecution
 import com.safari.zyra.core.network.GeminiToolExecutor
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +22,7 @@ data class PendingToolAction(val id: String, val toolName: String, val arguments
 
 @Singleton
 class ToolExecutionEngine @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val registry: ToolRegistry,
     private val settings: SettingsRepository,
     private val audit: ToolAuditLogger,
@@ -46,8 +50,22 @@ class ToolExecutionEngine @Inject constructor(
             audit.record(ToolAuditEntry(pendingAction.id, name, auditPreview(tool, arguments), result))
             return result
         }
+        val missingPermissions = missingPermissionsFor(tool, arguments)
+        if (missingPermissions.isNotEmpty()) {
+            val pendingAction = PendingToolAction(UUID.randomUUID().toString(), name, JSONObject(arguments.toString()),
+                preview(tool, arguments), tool.risk, missingPermissions)
+            pendingState.value = pendingAction
+            val result = ToolResult.NeedsUserAction("Grant the required Android permission to run ${tool.name}.", pendingAction.id)
+            audit.record(ToolAuditEntry(pendingAction.id, name, auditPreview(tool, arguments), result))
+            return result
+        }
         return runTool(tool, arguments)
     }
+
+    private fun missingPermissionsFor(tool: ZyraTool, arguments: JSONObject): Set<String> =
+        tool.permissionsFor(arguments).filterTo(linkedSetOf()) { permission ->
+            context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
+        }
 
     suspend fun confirmPending(id: String): ToolResult {
         val pendingAction = pendingState.value ?: return ToolResult.Denied("There is no pending action.")
@@ -80,7 +98,7 @@ class ToolExecutionEngine @Inject constructor(
         } catch (failure: Exception) {
             ToolResult.Failed(failure.message ?: "The action timed out or failed.")
         }
-        val auditResult = if (tool.name in setOf("clipboard_read", "notification_summary", "current_location") &&
+        val auditResult = if (tool.name in setOf("clipboard_read", "notification_summary", "current_location", "get_contacts", "read_calendar") &&
             result is ToolResult.Success) ToolResult.Success("Sensitive data was accessed at the user's request; contents omitted from the action log.")
         else result
         audit.record(ToolAuditEntry(id, tool.name, auditPreview(tool, args), auditResult))
@@ -93,7 +111,8 @@ class ToolExecutionEngine @Inject constructor(
     private fun auditPreview(tool: ZyraTool, args: JSONObject): String = when (tool.name) {
         "call", "call_direct" -> "Phone call requested; phone number redacted."
         "message" -> "Message composer requested; recipient and body redacted."
-        "clipboard_read", "notification_summary", "current_location" -> "Sensitive read requested; content redacted."
+        "clipboard_read", "notification_summary", "current_location", "get_contacts", "read_calendar" ->
+            "Sensitive read requested; content redacted."
         "remember_fact" -> "Memory write requested; fact value redacted."
         "forget_fact" -> "Memory deletion requested; memory title redacted."
         else -> preview(tool, args).take(300)
